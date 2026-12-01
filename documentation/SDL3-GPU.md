@@ -562,6 +562,16 @@ geometry uploads dropped from 92–95 MB per frame to 726 bytes, with 9.6 MB of
 resident KVX data. The cached and streamed captures matched pixel for pixel
 in the preview room, with realtime shadows, and with GPU occlusion enabled.
 
+With `r_kvx_lod_distance 512`, distant KVX entities can use a lower embedded
+mip. In the Proving Grounds entrance hall (`vd_gallery`), separate Metal runs
+at 2940×1846 with VSync off and the pose cache on measured 85.9 FPS at full
+detail and 347.8 FPS with the cutoff. Each run measured six seconds from a
+paused entrance view after warmup. Submitted vertices fell from 1.31 million
+to 419,000 per frame, and geometry uploads fell from 52.0 MB to 6.9 MB per
+frame. The full-detail scene nearly filled the 64 MiB KVX cache, so the
+result includes the benefit of streaming less geometry. Gains depend on
+view, model density, and cache pressure.
+
 ### Experimental GPU occlusion culling
 
 Use `gpu_occlusion 1` to enable occlusion culling for eligible batches in the

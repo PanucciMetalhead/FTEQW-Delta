@@ -73,10 +73,10 @@ mounted packages. Give QuakeC the full model path, such as
 `models/prop.kvx`, in `precache_model` and `setmodel`. Where the model
 viewer is available, use `modelviewer models/prop.kvx`.
 
-The importer preserves the embedded palette and pivot. One voxel spans one
-Quake unit. At load time the importer turns the highest resolution mip into
-an indexed mesh and merges adjacent coplanar faces of the same color. The
-engine uses the existing model renderer and mesh collision path. Rendering
+The importer preserves the embedded palette and pivot. One full-detail voxel
+spans one Quake unit. At load time the importer builds indexed meshes and
+merges adjacent coplanar faces of the same color. The engine uses the existing
+model renderer and mesh collision path. Rendering
 cost depends on the resulting mesh, so converting an equivalent mesh to MDL
 does not in itself improve frame rate.
 
@@ -84,6 +84,13 @@ On SDL3 GPU, eligible KVX pose meshes keep their vertices and indices on the
 GPU after first use. Instances of the same model share the buffers. Use
 `gpu_info` to inspect KVX geometry uploads and resident memory, or set
 `gpu_kvx_cache 0` to compare against per-frame geometry streaming.
+
+Set `r_kvx_lod_distance 512` to render KVX entities using their first embedded
+lower-resolution mip when their origin is more than 512 world units from the
+camera. The default, `0`, uses full detail at every distance. The setting
+takes effect immediately. A model keeps full detail if its lower mip is
+absent, empty, or has no triangle savings. Collision and model surface queries
+always use the full-detail mesh. Viewmodels stay at full detail.
 
 Each KVX file supplies one pose. For an animated entity, precache the poses
 and switch models at the desired cadence. This supports frame changes with

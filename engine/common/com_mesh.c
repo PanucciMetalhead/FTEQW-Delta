@@ -3486,6 +3486,10 @@ void Mod_LoadAliasShaders(model_t *mod)
 			numskins = ai->numskins;
 		Mod_GenerateMeshVBO(mod, ai);	//FIXME: shares verts
 	}
+#ifdef SKELETALMODELS
+	for (ai = mod->kvx_lod; ai; ai = ai->nextsurf)
+		Mod_GenerateMeshVBO(mod, ai);
+#endif
 	for (i = 0; i < numskins; i++)
 	{
 		skinid_t skinid;
@@ -10557,7 +10561,7 @@ static qboolean KVX_Mesh(const unsigned int size[3], const unsigned short *cells
 }
 
 static void KVX_BuildSurface(model_t *mod, galiasinfo_t *mesh, const kvxquad_t *quads,
-		size_t count, const vec3_t pivot, const qbyte *palette)
+		size_t count, const vec3_t pivot, float scale, const qbyte *palette)
 {
 	// Quake uses clockwise winding. The transform (x, -y, -z) preserves it.
 	static const unsigned int winding[2][6] = {{0,1,2,0,2,3}, {0,2,1,0,3,2}};
@@ -10567,16 +10571,19 @@ static void KVX_BuildSurface(model_t *mod, galiasinfo_t *mesh, const kvxquad_t *
 	unsigned int j;
 #ifndef SERVERONLY
 	unsigned int c;
-	galiasskin_t *skin = ZG_Malloc(&mod->memgroup, sizeof(*skin));
-	skinframe_t *frame = ZG_Malloc(&mod->memgroup, sizeof(*frame));
-	mesh->numskins = skin->numframes = 1;
-	skin->frame = frame;
-	skin->skinspeed = 1;
-	mesh->ofsskins = skin;
-	Q_strncpyz(frame->shadername, "fte/kvx", sizeof(frame->shadername));
-	// The skin program binds its named diffuse sampler, so define the
-	// white base on the material as well as using it in the fallback pass.
-	frame->defaultshader = "{\nprogram defaultskin#VC\ndiffusemap $whiteimage\n{\nmap $diffuse\nrgbgen vertex\n}\n}\n";
+	if (scale == 1)
+	{
+		galiasskin_t *skin = ZG_Malloc(&mod->memgroup, sizeof(*skin));
+		skinframe_t *frame = ZG_Malloc(&mod->memgroup, sizeof(*frame));
+		mesh->numskins = skin->numframes = 1;
+		skin->frame = frame;
+		skin->skinspeed = 1;
+		mesh->ofsskins = skin;
+		Q_strncpyz(frame->shadername, "fte/kvx", sizeof(frame->shadername));
+		// The skin program binds its named diffuse sampler, so define the
+		// white base on the material as well as using it in the fallback pass.
+		frame->defaultshader = "{\nprogram defaultskin#VC\ndiffusemap $whiteimage\n{\nmap $diffuse\nrgbgen vertex\n}\n}\n";
+	}
 
 	mesh->ofs_st_array = ZG_Malloc(&mod->memgroup, count*4*sizeof(*mesh->ofs_st_array));
 	mesh->ofs_rgbaub = ZG_Malloc(&mod->memgroup, count*4*sizeof(*mesh->ofs_rgbaub));
@@ -10598,10 +10605,11 @@ static void KVX_BuildSurface(model_t *mod, galiasinfo_t *mesh, const kvxquad_t *
 			size_t index = i*4+j;
 			vecV_t *xyz = &mesh->ofs_skel_xyz[index];
 
-			(*xyz)[axis] = (q->depth-pivot[axis])*sign[axis];
-			(*xyz)[uaxis] = (q->u+corners[j][0]*q->width-pivot[uaxis])*sign[uaxis];
-			(*xyz)[vaxis] = (q->v+corners[j][1]*q->height-pivot[vaxis])*sign[vaxis];
-			AddPointToBounds(*xyz, mod->mins, mod->maxs);
+			(*xyz)[axis] = (q->depth-pivot[axis])*sign[axis]*scale;
+			(*xyz)[uaxis] = (q->u+corners[j][0]*q->width-pivot[uaxis])*sign[uaxis]*scale;
+			(*xyz)[vaxis] = (q->v+corners[j][1]*q->height-pivot[vaxis])*sign[vaxis]*scale;
+			if (scale == 1)
+				AddPointToBounds(*xyz, mod->mins, mod->maxs);
 #ifndef SERVERONLY
 			mesh->ofs_skel_norm[index][axis] = (q->side&1 ? 1 : -1)*sign[axis];
 			mesh->ofs_skel_svect[index][uaxis] = sign[uaxis];
@@ -10621,12 +10629,37 @@ static void KVX_BuildSurface(model_t *mod, galiasinfo_t *mesh, const kvxquad_t *
 	}
 }
 
+typedef struct
+{
+	const qbyte *header;
+	size_t length;
+	unsigned int dims[3];
+} kvxmip_t;
+
+static size_t KVX_MeshMip(const kvxmip_t *mip, kvxquad_t **quads, vec3_t pivot)
+{
+	const unsigned int *dims = mip->dims;
+	size_t volume = dims[0]*dims[1]*dims[2], count = 0;
+	unsigned short *cells = BZ_Malloc(volume*sizeof(*cells));
+	unsigned int axis;
+
+	memset(cells, 0, volume*sizeof(*cells));
+	for (axis = 0; axis < 3; axis++)
+		pivot[axis] = (int32_t)KVX_Read32(mip->header+12+axis*4)/256.0f;
+	if (!KVX_ReadMip(mip->header, mip->length, dims, cells) ||
+		!KVX_Mesh(dims, cells, quads, &count))
+		count = 0;
+	BZ_Free(cells);
+	return count;
+}
+
 static qboolean QDECL Mod_LoadKVXModel(model_t *mod, void *buffer, size_t bytes)
 {
 	const qbyte *data = buffer, *palette;
-	unsigned int size[3], dims[3], axis, mip = 0;
-	size_t offset = 0, count = 0, first;
-	unsigned short *cells = NULL;
+	kvxmip_t mips[5];
+	unsigned int axis, mip = 0;
+	size_t offset = 0, count, first;
+	const size_t chunklimit = (MAX_INDICIES-1)/4;
 	kvxquad_t *quads = NULL;
 	vec3_t pivot;
 	galiasinfo_t **link = (galiasinfo_t **)&mod->meshinfo;
@@ -10641,55 +10674,71 @@ static qboolean QDECL Mod_LoadKVXModel(model_t *mod, void *buffer, size_t bytes)
 
 	while (offset < bytes)
 	{
-		const qbyte *header;
-		size_t length;
+		kvxmip_t *level;
 
-		if (bytes-offset < 4+24 || mip == 5)
+		if (bytes-offset < 4+24 || mip == countof(mips))
 			goto invalid;
-		header = data+offset+4;
-		length = KVX_Read32(data+offset);
-		if (length < 24 || length > bytes-offset-4)
+		level = &mips[mip++];
+		level->header = data+offset+4;
+		level->length = KVX_Read32(data+offset);
+		if (level->length < 24 || level->length > bytes-offset-4)
 			goto invalid;
 		for (axis = 0; axis < 3; axis++)
 		{
-			dims[axis] = KVX_Read32(header+axis*4);
-			if (!dims[axis] || dims[axis] > 256)
+			level->dims[axis] = KVX_Read32(level->header+axis*4);
+			if (!level->dims[axis] || level->dims[axis] > 256)
 				goto invalid;
 		}
-		if (!mip)
-		{
-			size_t volume = dims[0]*dims[1]*dims[2];
-			for (axis = 0; axis < 3; axis++)
-			{
-				size[axis] = dims[axis];
-				pivot[axis] = (int32_t)KVX_Read32(header+12+axis*4)/256.0f;
-			}
-			cells = BZ_Malloc(volume*sizeof(*cells));
-			memset(cells, 0, volume*sizeof(*cells));
-		}
-		if (!KVX_ReadMip(header, length, dims, mip ? NULL : cells))
+		if (!KVX_ReadMip(level->header, level->length, level->dims, NULL))
 			goto invalid;
-		offset += 4+length;
-		mip++;
+		offset += 4+level->length;
 	}
 
-	if (!KVX_Mesh(size, cells, &quads, &count))
+	count = KVX_MeshMip(&mips[0], &quads, pivot);
+	if (!count)
 		goto invalid;
-	BZ_Free(cells);
 	ClearBounds(mod->mins, mod->maxs);
 	for (first = 0; first < count; )
 	{
 		galiasinfo_t *mesh = ZG_Malloc(&mod->memgroup, sizeof(*mesh));
-		size_t chunk = min(count-first, (MAX_INDICIES-1)/4);
+		size_t chunk = min(count-first, chunklimit);
 
 		*link = mesh;
 		link = &mesh->nextsurf;
-		Mod_DefaultMesh(mesh, mod->name, first/((MAX_INDICIES-1)/4));
+		Mod_DefaultMesh(mesh, mod->name, first/chunklimit);
 		mesh->shares_verts = mesh->surfaceid-1;
-		KVX_BuildSurface(mod, mesh, quads+first, chunk, pivot, palette);
+		KVX_BuildSurface(mod, mesh, quads+first, chunk, pivot, 1, palette);
 		first += chunk;
 	}
 	BZ_Free(quads);
+
+#ifndef SERVERONLY
+	// Mip 1 voxels are two units wide. Keep this geometry separate so
+	// collision, bounds and model surface queries always use mip 0.
+	if (mip > 1)
+	{
+		galiasinfo_t **lodlink = &mod->kvx_lod;
+		size_t reduced;
+
+		quads = NULL;
+		reduced = KVX_MeshMip(&mips[1], &quads, pivot);
+		if (reduced && reduced < count)
+		{
+			for (first = 0; first < reduced; )
+			{
+				galiasinfo_t *mesh = ZG_Malloc(&mod->memgroup, sizeof(*mesh));
+				size_t chunk = min(reduced-first, chunklimit);
+
+				*lodlink = mesh;
+				lodlink = &mesh->nextsurf;
+				mesh->shares_verts = ~(int)(first/chunklimit);
+				KVX_BuildSurface(mod, mesh, quads+first, chunk, pivot, 2, palette);
+				first += chunk;
+			}
+		}
+		BZ_Free(quads);
+	}
+#endif
 
 	mod->type = mod_alias;
 	mod->fromgame = fg_new;
@@ -10701,7 +10750,6 @@ static qboolean QDECL Mod_LoadKVXModel(model_t *mod, void *buffer, size_t bytes)
 	return true;
 
 invalid:
-	BZ_Free(cells);
 	BZ_Free(quads);
 	Con_Printf(CON_WARNING "Invalid or oversized KVX model: %s\n", mod->name);
 	return false;

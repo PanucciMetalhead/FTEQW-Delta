@@ -450,6 +450,9 @@ cvar_t r_portalonly							= CVARD  ("r_portalonly", "0", "Don't draw things whic
 cvar_t r_noaliasshadows						= CVARF ("r_noaliasshadows", "0", CVAR_ARCHIVE);
 cvar_t r_lodscale							= CVARFD ("r_lodscale", "5", CVAR_ARCHIVE, "Scales the level-of-detail reduction on models (for those that have lod).");
 cvar_t r_lodbias							= CVARFD ("r_lodbias", "0", CVAR_ARCHIVE, "Biases the level-of-detail on models (for those that have lod).");
+#ifdef SKELETALMODELS
+cvar_t r_kvx_lod_distance = CVARFD("r_kvx_lod_distance", "0", CVAR_ARCHIVE, "Use a reduced KVX mesh beyond this many world units from the camera. Zero disables KVX LOD.");
+#endif
 cvar_t r_shadows							= CVARFD ("r_shadows", "0", CVAR_ARCHIVE, "Draw basic blob shadows underneath entities without using realtime lighting.");
 cvar_t r_showbboxes							= CVARFD("r_showbboxes", "0", CVAR_CHEAT, "Debugging. Shows bounding boxes. 1=ssqc, 2=csqc. Red=solid, Green=stepping/toss/bounce, Blue=onground.");
 cvar_t r_showfields							= CVARD("r_showfields", "0", "Debugging. Shows entity fields boxes (entity closest to crosshair). 1=ssqc, 2=csqc, 3=snapshots.");
@@ -842,6 +845,9 @@ void Renderer_Init(void)
 	Cvar_Register (&r_drawviewmodelinvis, GRAPHICALNICETIES);
 	Cvar_Register (&r_waterwarp, GRAPHICALNICETIES);
 	Cvar_Register (&r_speeds, SCREENOPTIONS);
+#ifdef SKELETALMODELS
+	Cvar_Register(&r_kvx_lod_distance, SCREENOPTIONS);
+#endif
 	Cvar_Register (&r_netgraph, SCREENOPTIONS);
 
 	Cvar_Register (&r_temporalscenecache, GRAPHICALNICETIES);

@@ -566,6 +566,10 @@ qboolean Mod_PurgeModel(model_t	*mod, enum mod_purge_e ptype)
 	{
 		Mod_DestroyMesh(mod->meshinfo);
 		mod->meshinfo = NULL;
+#if defined(SKELETALMODELS) && !defined(SERVERONLY)
+		Mod_DestroyMesh(mod->kvx_lod);
+		mod->kvx_lod = NULL;
+#endif
 	}
 
 	Mod_SetEntitiesString(mod, NULL, false);

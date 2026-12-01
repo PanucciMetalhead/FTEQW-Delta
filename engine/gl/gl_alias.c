@@ -40,6 +40,9 @@ typedef struct
 extern cvar_t gl_part_flame, r_fullbrightSkins, r_fb_models, ruleset_allow_fbmodels, gl_overbright_models;
 extern cvar_t r_noaliasshadows;
 extern cvar_t r_lodscale, r_lodbias;
+#ifdef SKELETALMODELS
+extern cvar_t r_kvx_lod_distance;
+#endif
 
 extern cvar_t gl_ati_truform;
 extern cvar_t r_vertexdlights;
@@ -1644,46 +1647,22 @@ qboolean R_CalcModelLighting(entity_t *e, model_t *clmodel)
 
 void R_GAlias_DrawBatch(batch_t *batch)
 {
-	entity_t *e;
-
-	galiasinfo_t *inf;
-	model_t *clmodel;
-	unsigned int surfnum;
-
+	entity_t *e = batch->ent;
+	galiasinfo_t *inf = batch->user.alias.surface;
 	static mesh_t mesh;
 	static mesh_t *meshl = &mesh;
 
-//	qboolean needrecolour;
-//	qboolean nolightdir;
-
-	e = batch->ent;
-	clmodel = e->model;
-
 	currententity = e;
-	/*nolightdir =*/ R_CalcModelLighting(e, clmodel);
-
-	inf = Mod_Extradata (clmodel);
-	if (inf)
+	R_CalcModelLighting(e, e->model);
+	memset(&mesh, 0, sizeof(mesh));
+	Alias_GAliasBuildMesh(&mesh, &batch->vbo, inf, batch->user.alias.surfrefs[0], e,
+		batch->shader->prog && (batch->shader->prog->supportedpermutations & PERMUTATION_SKELETAL));
+	batch->mesh = &meshl;
+	if (!mesh.numindexes)
 	{
-		memset(&mesh, 0, sizeof(mesh));
-		for(surfnum=0; inf; inf=inf->nextsurf, surfnum++)
-		{
-			if (batch->user.alias.surfrefs[0] == surfnum)
-			{
-				/*needrecolour =*/ Alias_GAliasBuildMesh(&mesh, &batch->vbo, inf, surfnum, e, batch->shader->prog && (batch->shader->prog->supportedpermutations & PERMUTATION_SKELETAL));
-				batch->mesh = &meshl;
-				if (!mesh.numindexes)
-				{
-					batch->meshes = 0;	//something went screwy
-					batch->mesh = NULL;
-				}
-				return;
-			}
-		}
+		batch->meshes = 0;
+		batch->mesh = NULL;
 	}
-	batch->meshes = 0;
-	Con_Printf("Broken model surfaces mid-frame\n");
-	return;
 }
 
 void R_GAlias_GenerateBatches(entity_t *e, batch_t **batches)
@@ -1695,6 +1674,8 @@ void R_GAlias_GenerateBatches(entity_t *e, batch_t **batches)
 	int surfnum, j;
 	shadersort_t sort;
 	float lod;
+	qboolean use_kvx_lod = false;
+	galiasinfo_t *reduced = NULL;
 
 	texnums_t *skin;
 
@@ -1742,6 +1723,20 @@ void R_GAlias_GenerateBatches(entity_t *e, batch_t **batches)
 
 	inf = Mod_Extradata (clmodel);
 
+#ifdef SKELETALMODELS
+	if (inf && clmodel->kvx_lod && r_kvx_lod_distance.value > 0 &&
+		e != &r_worldentity && !(e->flags & RF_WEAPONMODEL) && !(r_refdef.flags & RDF_NOWORLDMODEL))
+	{
+		vec3_t delta;
+		float distance = r_kvx_lod_distance.value;
+
+		VectorSubtract(e->origin, r_refdef.vieworg, delta);
+		use_kvx_lod = DotProduct(delta, delta) > distance*distance;
+		if (use_kvx_lod)
+			reduced = clmodel->kvx_lod;
+	}
+#endif
+
 	if (clmodel->maxlod)
 	{
 		vec3_t v;
@@ -1772,7 +1767,10 @@ void R_GAlias_GenerateBatches(entity_t *e, batch_t **batches)
 
 	for(surfnum=0; inf; inf=inf->nextsurf, surfnum++)
 	{
-		if (!inf->numindexes)
+		galiasinfo_t *geometry = use_kvx_lod ? reduced : inf;
+		if (reduced)
+			reduced = reduced->nextsurf;
+		if (!geometry || !geometry->numindexes)
 			continue;
 		if (lod < inf->mindist || (inf->maxdist && lod >= inf->maxdist))
 			continue;
@@ -1806,6 +1804,7 @@ void R_GAlias_GenerateBatches(entity_t *e, batch_t **batches)
 				b->lmlightstyle[j] = INVALID_LIGHTSTYLE;
 			}
 			b->user.alias.surfrefs[0] = surfnum;
+			b->user.alias.surface = geometry;
 			b->flags = 0;
 			sort = shader->sort;
 			if (e->flags & RF_FORCECOLOURMOD)

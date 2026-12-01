@@ -179,6 +179,7 @@ typedef struct batch_s
 		struct
 		{
 			unsigned short surfrefs[sizeof(mesh_t)/sizeof(unsigned short)];	//for hlmdl batching...
+			struct galiasinfo_s *surface;	//selected Quake alias geometry
 		} alias;
 		struct
 		{
@@ -1133,6 +1134,9 @@ typedef struct model_s
 	void *meshinfo;	//data allocated within the memgroup allocations, will be nulled out when the model is flushed
 	searchpathfuncs_t *archive;	//some bsp formats have an embedded zip...
 	zonegroup_t memgroup;
+#if defined(SKELETALMODELS) && !defined(SERVERONLY)
+	struct galiasinfo_s *kvx_lod; // optional render mesh, separate from collision and surface queries
+#endif
 } model_t;
 
 #define MDLF_EMITREPLACE     0x0001 // particle effect engulphs model (don't draw)
