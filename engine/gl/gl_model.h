@@ -975,6 +975,8 @@ enum
 	MLS_LOADED,
 	MLS_FAILED
 };
+#define KVX_MAX_MIPS 5
+
 typedef struct model_s
 {
 	char		name[MAX_QPATH];	//actual name on disk
@@ -1135,7 +1137,8 @@ typedef struct model_s
 	searchpathfuncs_t *archive;	//some bsp formats have an embedded zip...
 	zonegroup_t memgroup;
 #if defined(SKELETALMODELS) && !defined(SERVERONLY)
-	struct galiasinfo_s *kvx_lod; // optional render mesh, separate from collision and surface queries
+	struct galiasinfo_s *kvx_lods[KVX_MAX_MIPS-1]; // render meshes for mips 1 through 4
+	float kvx_lod_radius;
 #endif
 } model_t;
 

@@ -3487,8 +3487,9 @@ void Mod_LoadAliasShaders(model_t *mod)
 		Mod_GenerateMeshVBO(mod, ai);	//FIXME: shares verts
 	}
 #ifdef SKELETALMODELS
-	for (ai = mod->kvx_lod; ai; ai = ai->nextsurf)
-		Mod_GenerateMeshVBO(mod, ai);
+	for (size_t level = 0; level < countof(mod->kvx_lods); level++)
+		for (ai = mod->kvx_lods[level]; ai; ai = ai->nextsurf)
+			Mod_GenerateMeshVBO(mod, ai);
 #endif
 	for (i = 0; i < numskins; i++)
 	{
@@ -10656,7 +10657,7 @@ static size_t KVX_MeshMip(const kvxmip_t *mip, kvxquad_t **quads, vec3_t pivot)
 static qboolean QDECL Mod_LoadKVXModel(model_t *mod, void *buffer, size_t bytes)
 {
 	const qbyte *data = buffer, *palette;
-	kvxmip_t mips[5];
+	kvxmip_t mips[KVX_MAX_MIPS];
 	unsigned int axis, mip = 0;
 	size_t offset = 0, count, first;
 	const size_t chunklimit = (MAX_INDICIES-1)/4;
@@ -10713,31 +10714,37 @@ static qboolean QDECL Mod_LoadKVXModel(model_t *mod, void *buffer, size_t bytes)
 	BZ_Free(quads);
 
 #ifndef SERVERONLY
-	// Mip 1 voxels are two units wide. Keep this geometry separate so
-	// collision, bounds and model surface queries always use mip 0.
-	if (mip > 1)
+	// Each successive mip doubles the voxel size. These meshes are render
+	// only; collision and model surface queries keep using mip 0.
 	{
-		galiasinfo_t **lodlink = &mod->kvx_lod;
-		size_t reduced;
+		int vertgroup = -1;
 
-		quads = NULL;
-		reduced = KVX_MeshMip(&mips[1], &quads, pivot);
-		if (reduced && reduced < count)
+		for (unsigned int level = 1; level < mip; level++)
 		{
-			for (first = 0; first < reduced; )
-			{
-				galiasinfo_t *mesh = ZG_Malloc(&mod->memgroup, sizeof(*mesh));
-				size_t chunk = min(reduced-first, chunklimit);
+			galiasinfo_t **lodlink = &mod->kvx_lods[level-1];
+			size_t reduced;
 
-				*lodlink = mesh;
-				lodlink = &mesh->nextsurf;
-				mesh->shares_verts = ~(int)(first/chunklimit);
-				KVX_BuildSurface(mod, mesh, quads+first, chunk, pivot, 2, palette);
-				first += chunk;
+			quads = NULL;
+			reduced = KVX_MeshMip(&mips[level], &quads, pivot);
+			if (reduced && reduced < count)
+			{
+				for (first = 0; first < reduced; )
+				{
+					galiasinfo_t *mesh = ZG_Malloc(&mod->memgroup, sizeof(*mesh));
+					size_t chunk = min(reduced-first, chunklimit);
+
+					*lodlink = mesh;
+					lodlink = &mesh->nextsurf;
+					mesh->shares_verts = vertgroup--;
+					KVX_BuildSurface(mod, mesh, quads+first, chunk, pivot, 1u << level, palette);
+					first += chunk;
+				}
+				count = reduced;
 			}
+			BZ_Free(quads);
 		}
-		BZ_Free(quads);
 	}
+	mod->kvx_lod_radius = RadiusFromBounds(mod->mins, mod->maxs);
 #endif
 
 	mod->type = mod_alias;

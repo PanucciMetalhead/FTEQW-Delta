@@ -452,6 +452,7 @@ cvar_t r_lodscale							= CVARFD ("r_lodscale", "5", CVAR_ARCHIVE, "Scales the l
 cvar_t r_lodbias							= CVARFD ("r_lodbias", "0", CVAR_ARCHIVE, "Biases the level-of-detail on models (for those that have lod).");
 #ifdef SKELETALMODELS
 cvar_t r_kvx_lod_distance = CVARFD("r_kvx_lod_distance", "0", CVAR_ARCHIVE, "Use a reduced KVX mesh beyond this many world units from the camera. Zero disables KVX LOD.");
+cvar_t r_kvx_lod_pixels = CVARFD("r_kvx_lod_pixels", "0", CVAR_ARCHIVE, "Beyond r_kvx_lod_distance, choose KVX mip by this estimated voxel size in pixels. Zero uses the first reduced mip.");
 #endif
 cvar_t r_shadows							= CVARFD ("r_shadows", "0", CVAR_ARCHIVE, "Draw basic blob shadows underneath entities without using realtime lighting.");
 cvar_t r_showbboxes							= CVARFD("r_showbboxes", "0", CVAR_CHEAT, "Debugging. Shows bounding boxes. 1=ssqc, 2=csqc. Red=solid, Green=stepping/toss/bounce, Blue=onground.");
@@ -847,6 +848,7 @@ void Renderer_Init(void)
 	Cvar_Register (&r_speeds, SCREENOPTIONS);
 #ifdef SKELETALMODELS
 	Cvar_Register(&r_kvx_lod_distance, SCREENOPTIONS);
+	Cvar_Register(&r_kvx_lod_pixels, SCREENOPTIONS);
 #endif
 	Cvar_Register (&r_netgraph, SCREENOPTIONS);
 

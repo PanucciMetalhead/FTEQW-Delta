@@ -92,6 +92,15 @@ takes effect immediately. A model keeps full detail if its lower mip is
 absent, empty, or has no triangle savings. Collision and model surface queries
 always use the full-detail mesh. Viewmodels stay at full detail.
 
+Set `r_kvx_lod_pixels 6` to try adaptive detail beyond the distance cutoff.
+The renderer selects the coarsest embedded mip whose estimated voxel size
+fits within six screen pixels. It uses the current viewport, field of view,
+and entity scale, so zooming in can bring fine detail back. Mips that are
+empty or do not reduce the triangle count are skipped. A pixel budget of
+`0` (the default) keeps the original single-mip cutoff. A distance of `0`
+disables both LOD modes. Switching between mips can visibly change a model's
+silhouette, and retaining more mips uses additional model memory.
+
 Each KVX file supplies one pose. For an animated entity, precache the poses
 and switch models at the desired cadence. This supports frame changes with
 different mesh topology. The importer does not interpret Doom actor

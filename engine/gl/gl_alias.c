@@ -41,7 +41,7 @@ extern cvar_t gl_part_flame, r_fullbrightSkins, r_fb_models, ruleset_allow_fbmod
 extern cvar_t r_noaliasshadows;
 extern cvar_t r_lodscale, r_lodbias;
 #ifdef SKELETALMODELS
-extern cvar_t r_kvx_lod_distance;
+extern cvar_t r_kvx_lod_distance, r_kvx_lod_pixels;
 #endif
 
 extern cvar_t gl_ati_truform;
@@ -1665,6 +1665,40 @@ void R_GAlias_DrawBatch(batch_t *batch)
 	}
 }
 
+#ifdef SKELETALMODELS
+static galiasinfo_t *R_SelectKVXMip(const entity_t *e, const model_t *model)
+{
+	float distance = r_kvx_lod_distance.value;
+	float budget = r_kvx_lod_pixels.value;
+	vec3_t delta;
+
+	if (!(model->engineflags & MDLF_KVX) || !(distance > 0) ||
+		e == &r_worldentity || (e->flags & RF_WEAPONMODEL) || (r_refdef.flags & RDF_NOWORLDMODEL))
+		return NULL;
+	VectorSubtract(e->origin, r_refdef.vieworg, delta);
+	if (DotProduct(delta, delta) <= distance*distance)
+		return NULL;
+	if (!(budget > 0) || !isfinite(budget))
+		return model->kvx_lods[0];
+
+	// Approximate the pixel footprint at the near edge of the model. Use
+	// the active viewport and projection so a narrower FOV keeps detail.
+	float scale = e->scale ? fabsf(e->scale) : 1;
+	float depth = DotProduct(delta, vpn) - model->kvx_lod_radius*scale;
+	float clipw = fabsf(r_refdef.m_projection_std[11])*depth + r_refdef.m_projection_std[15];
+	float px = fabsf(r_refdef.m_projection_std[0])*r_refdef.pxrect.width;
+	float py = fabsf(r_refdef.m_projection_std[5])*r_refdef.pxrect.height;
+	float voxel = 0.5f*max(px, py)*scale;
+	if (!(depth > 0 && clipw > 0 && voxel > 0))
+		return NULL;
+
+	for (int level = countof(model->kvx_lods)-1; level >= 0; level--)
+		if (model->kvx_lods[level] && voxel*(2u << level) <= budget*clipw)
+			return model->kvx_lods[level];
+	return NULL;
+}
+#endif
+
 void R_GAlias_GenerateBatches(entity_t *e, batch_t **batches)
 {
 	galiasinfo_t *inf;
@@ -1724,17 +1758,8 @@ void R_GAlias_GenerateBatches(entity_t *e, batch_t **batches)
 	inf = Mod_Extradata (clmodel);
 
 #ifdef SKELETALMODELS
-	if (inf && clmodel->kvx_lod && r_kvx_lod_distance.value > 0 &&
-		e != &r_worldentity && !(e->flags & RF_WEAPONMODEL) && !(r_refdef.flags & RDF_NOWORLDMODEL))
-	{
-		vec3_t delta;
-		float distance = r_kvx_lod_distance.value;
-
-		VectorSubtract(e->origin, r_refdef.vieworg, delta);
-		use_kvx_lod = DotProduct(delta, delta) > distance*distance;
-		if (use_kvx_lod)
-			reduced = clmodel->kvx_lod;
-	}
+	reduced = R_SelectKVXMip(e, clmodel);
+	use_kvx_lod = reduced != NULL;
 #endif
 
 	if (clmodel->maxlod)

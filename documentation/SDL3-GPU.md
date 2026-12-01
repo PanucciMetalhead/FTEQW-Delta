@@ -572,6 +572,14 @@ frame. The full-detail scene nearly filled the 64 MiB KVX cache, so the
 result includes the benefit of streaming less geometry. Gains depend on
 view, model density, and cache pressure.
 
+The same entrance view also benefits from choosing among the embedded mips
+by their estimated screen footprint. With the 512-unit cutoff held constant,
+two fresh six-second Metal runs per mode at 2940×1846 measured 319–353 FPS
+with the first reduced mip and 415–418 FPS with `r_kvx_lod_pixels 6`.
+Submitted vertices fell from 417,000–422,000 to about 120,000 per frame.
+Zooming from a 90° to a 45° field of view increased the adaptive vertex count
+as the renderer selected finer mips.
+
 ### Experimental GPU occlusion culling
 
 Use `gpu_occlusion 1` to enable occlusion culling for eligible batches in the
