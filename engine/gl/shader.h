@@ -36,7 +36,7 @@ typedef void (shader_gen_t)(struct shaderparsestate_s *ps, const char *name, con
 #define SHADER_PASS_MAX	16
 #define SHADER_MAX_TC_MODS	8
 #define SHADER_DEFORM_MAX	8
-#define SHADER_MAX_ANIMFRAMES	16
+#define SHADER_MAX_ANIMFRAMES	32
 
 typedef enum {
 	SHADER_BSP,

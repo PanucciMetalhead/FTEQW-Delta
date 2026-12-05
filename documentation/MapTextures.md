@@ -164,6 +164,27 @@ The renderer selects the alternate chain when the entity's frame is nonzero;
 the mod's QuakeC/game logic decides when that happens. Both chains must use
 the same name after their prefixes, and each must be contiguous.
 
+## Shader texture animation with `animMap`
+
+Use `animMap` inside a shader stage to specify up to **32 texture frames**.
+Put the frame rate and all texture paths on the same line in playback order.
+For example, save this shader under `scripts/` in your game directory:
+
+```text
+textures/mylava
+{
+    {
+        animMap 8 textures/mylava_01 textures/mylava_02 textures/mylava_03 textures/mylava_04
+        rgbGen identity
+    }
+}
+```
+
+The example loops every half second at 8 frames per second. Playback returns
+to the first texture after the last frame. `animClampMap` uses the same syntax
+and limit, with clamped texture coordinates. Both directives ignore entries
+after frame 32. The `+0` through `+9` BSP animation chain has its own limit.
+
 ## Fullbright layers: `_luma` and `_glow`
 
 Add a companion image using the complete base texture name:
@@ -423,6 +444,7 @@ engines you advertise.
 
 - [Texture animation sequencing and alternate chains](../engine/gl/gl_model.c):
   `Mod_UpdateBatchShader_Q1` and the `ANIM_CYCLE` setup.
+- [Shader animation frame limit](../engine/gl/shader.h): `SHADER_MAX_ANIMFRAMES`.
 - [Texture/companion loading](../engine/gl/gl_shader.c):
   `R_BuildLegacyTexnums`, `_luma:_glow` lookup and indexed fallback generation.
 - [Replacement search and image reporting](../engine/client/image.c):
