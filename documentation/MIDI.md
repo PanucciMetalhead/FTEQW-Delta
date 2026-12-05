@@ -17,6 +17,12 @@ target system, including the appropriate DLLs on Windows.
 `OFF` excludes it. The old incomplete `FTE_PLUG_TIMIDITY` option was removed;
 MIDI is an optional built-in decoder, with no plugin to load.
 
+When MIDI support is enabled, the engine tries the built-in SoundFont decoder
+first for Standard MIDI Files (`MThd` header). If it declines, other decoders
+can still try the file. The FFmpeg audio plugin skips Standard MIDI Files to
+avoid a probe hang. If the engine reports a missing or unreadable SoundFont,
+check `snd_midi_soundfont` or install the default font.
+
 The selected default is FluidR3 GM 3.1 by Frank Wen and contributors, a separate
 MIT-licensed asset of 148,398,306 bytes (about 142 MiB). Original `COPYING` and
 `README` files and a source/checksum notice are preserved in
@@ -159,6 +165,10 @@ reset, legacy commands, and real SDL mixer playback. It can also be run with
 when `FTE_MIDI_SOUNDFONT` is set. It checks real FluidR3 output at 22.05, 44.1
 and 48 kHz, tempo changes, sustain, EOF, rewind, seeking, overlapping reads and
 missing fonts. Both use the production decoder and also run in sanitizer builds.
+
+Manual macOS checks with the FFmpeg audio plugin enabled verified native MIDI
+playback, a missing-SoundFont error with clean shutdown, FLAC playback, and
+rejection of an unrecognized file without hanging.
 
 The engine check uses SDL's dummy audio driver, the headless renderer and
 original synthetic MIDI files. It checks named/numeric lookup, looping,

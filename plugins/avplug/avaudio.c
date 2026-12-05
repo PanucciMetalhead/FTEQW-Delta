@@ -361,8 +361,9 @@ static float S_AV_Query(struct sfx_s *sfx, struct sfxcache_s *buf, char *title, 
 static int AVIO_Mem_Read(void *opaque, uint8_t *buf, int buf_size)
 {
 	struct avaudioctx *ctx = opaque;
-	if (ctx->fileofs > ctx->filesize)
-		buf_size = 0;
+	/* FFmpeg's probe needs an explicit end-of-file result. */
+	if (ctx->fileofs >= ctx->filesize)
+		return AVERROR_EOF;
 	if (buf_size > ctx->filesize-ctx->fileofs)
 		buf_size = ctx->filesize-ctx->fileofs;
 	if (buf_size > 0)
@@ -425,6 +426,10 @@ static qboolean QDECL S_LoadAVSound (sfx_t *s, qbyte *data, size_t datalen, int 
 	if (!data || !datalen)
 		return false;
 
+	/* Standard MIDI files use the engine's SoundFont decoder. */
+	if (datalen >= 4 && !memcmp(data, "MThd", 4))
+		return false;
+
 	//ignore it if it looks like a wav file. that means we don't need to figure out how to calculate loopstart.
 	//FIXME: this also blocks playing the audio from avi files too!
 	if (datalen >= 4 && !strncmp(data, "RIFF", 4))
@@ -447,10 +452,10 @@ static qboolean QDECL S_LoadAVSound (sfx_t *s, qbyte *data, size_t datalen, int 
 	// Open file
 	if(avformat_open_input(&ctx->pFormatCtx, s->name, NULL, NULL)==0)
 	{
+		ctx->audioStream = -1;
 		// Retrieve stream information
 		if(avformat_find_stream_info(ctx->pFormatCtx, NULL)>=0)
 		{
-			ctx->audioStream=-1;
 			for(i=0; i<ctx->pFormatCtx->nb_streams; i++)
 #if LIBAVFORMAT_VERSION_MAJOR >= 57
 				if(ctx->pFormatCtx->streams[i]->codecpar->codec_type==AVMEDIA_TYPE_AUDIO)

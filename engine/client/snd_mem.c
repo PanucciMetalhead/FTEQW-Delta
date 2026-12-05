@@ -886,9 +886,6 @@ static struct
 	void *module;
 } AudioInputPlugins[10] =
 {
-#ifdef AVAIL_MIDI
-	{S_LoadMIDISound},
-#endif
 #ifdef AVAIL_OGGVORBIS
 	{S_LoadOVSound},
 #endif
@@ -948,6 +945,7 @@ static void S_LoadSoundWorker (void *ctx, void *ctxdata, size_t forcedecode, siz
 	size_t result;
 	char *name = s->name;
 	size_t filesize;
+	qboolean loaded = false;
 
 	s->loopstart = -1;
 
@@ -1051,24 +1049,22 @@ static void S_LoadSoundWorker (void *ctx, void *ctxdata, size_t forcedecode, siz
 		return;
 	}
 
-	for (i = sizeof(AudioInputPlugins)/sizeof(AudioInputPlugins[0])-1; i >= 0; i--)
+#ifdef AVAIL_MIDI
+	/* Prefer native synthesis for Standard MIDI Files. If it declines,
+	 * try the other decoders in their usual priority order. */
+	if (filesize >= 4 && !memcmp(data, "MThd", 4))
+		loaded = S_LoadMIDISound(s, data, filesize, snd_speed, forcedecode);
+#endif
+	for (i = countof(AudioInputPlugins) - 1; !loaded && i >= 0; i--)
 	{
 		if (AudioInputPlugins[i].loadfunc)
-		{
-			if (AudioInputPlugins[i].loadfunc(s, data, filesize, snd_speed, forcedecode))
-			{
-				//wake up the main thread in case it decided to wait for us.
-				COM_AddWork(WG_MAIN, S_LoadedOrFailed, s, NULL, SLS_LOADED, 0);
-				BZ_Free(data);
-				return;
-			}
-		}
+			loaded = AudioInputPlugins[i].loadfunc(s, data, filesize, snd_speed, forcedecode);
 	}
 
-	if (s->loadstate != SLS_FAILED)
+	if (!loaded && s->loadstate != SLS_FAILED)
 		Con_Printf ("Format not recognised: %s\n", namebuffer);
 
-	COM_AddWork(WG_MAIN, S_LoadedOrFailed, s, NULL, SLS_FAILED, 0);
+	COM_AddWork(WG_MAIN, S_LoadedOrFailed, s, NULL, loaded ? SLS_LOADED : SLS_FAILED, 0);
 	BZ_Free(data);
 	return;
 }
