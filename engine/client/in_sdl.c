@@ -6,6 +6,9 @@
 extern SDL_Window *sdlwindow;
 
 qboolean mouseactive;
+#ifdef __APPLE__
+static qboolean discard_capture_motion;
+#endif
 extern qboolean mouseusedforgui;
 extern qboolean vid_isfullscreen;
 
@@ -18,10 +21,15 @@ void IN_ActivateMouse(void)
 		return;
 	if (!vid.activeapp)
 		return;
+	if (!SDL_SetWindowRelativeMouseMode(sdlwindow, true))
+		return;
 
 	mouseactive = true;
+#ifdef __APPLE__
+	// SDL's Cocoa cursor warp can leak into the first relative motion event.
+	discard_capture_motion = true;
+#endif
 	SDL_HideCursor();
-	SDL_SetWindowRelativeMouseMode(sdlwindow, true);
 	SDL_SetWindowMouseGrab(sdlwindow, true);
 }
 
@@ -1023,7 +1031,16 @@ SDL_AppResult SDLCALL SDL_AppEvent(void *appstate, SDL_Event *event)
                 IN_MouseMove(which, true, event->motion.x * vid.pixelwidth / w, event->motion.y * vid.pixelheight / h, 0, 0);
         }
 		else
+		{
+#ifdef __APPLE__
+			if (discard_capture_motion && (event->motion.xrel || event->motion.yrel))
+			{
+				discard_capture_motion = false;
+				break;
+			}
+#endif
 			IN_MouseMove(which, false, event->motion.xrel, event->motion.yrel, 0, 0);
+		}
 		break;
 
 	case SDL_EVENT_MOUSE_WHEEL:
