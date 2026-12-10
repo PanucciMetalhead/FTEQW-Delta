@@ -434,6 +434,37 @@ or vertex lighting use the streaming path. Pages preserve adjacent batching and
 Shadow caster bounds cover final deformed/skinned positions and are tested
 conservatively against each light sphere and cubemap face before submission.
 
+World mesh lookups use a growing hash table with open addressing. BSP batches
+retain their complete shadow mesh lists and bounds when the map loads, avoiding
+a full surface scan for every shadow batch. Eligible opaque faces outside all
+active shadow cubemaps are rejected before draw construction. Shadow-face reuse
+keeps its complete caster set for invalidation. Clustered lighting also shares
+prepared material state across meshes. Water subviews reject eligible cached
+faces against their clipping plane before constructing additional draws.
+
+On 2026-12-10, Release measurements on Apple M2 with Metal at 2940×1846 used
+a fixed camera at the AD Tears entrance and the existing CSQC graphics fixture.
+The fixture supplies a transient light. Map light import was disabled for the
+preset comparison and enabled separately for the imported-light stress case.
+
+| Fixed-camera configuration | Before | After |
+| --- | ---: | ---: |
+| Realtime preset | 3.27 FPS | 26.14 FPS |
+| Realtime with imported map lights | 3.08 FPS | 17.57 FPS |
+| Realtime with classic water | 4.50 FPS | 147.15 FPS |
+
+For M2 play, select Realtime, then enter `r_waterstyle 1` to use classic Quake
+water. Refraction remains expensive in this scene because it creates multiple
+additional world views. A separate live camera sweep with classic water and
+realtime shadows enabled averaged 154.26 FPS, with 10.862 ms p95 and 11.542 ms
+p99 frame intervals. These scene-specific measurements cover the entrance and
+camera sweep. Performance elsewhere depends on map geometry, lights and effects.
+
+Shadow-culling on/off/on captures matched pixel for pixel. The renderer math
+test and native Metal graphics and AD Tears suites passed, including lighting,
+cutout shadows, liquids, offscreen rendering, map changes and video restart.
+Native Vulkan runtime validation remains pending.
+
 Bloom uses up to five downsampled levels and filtered upsampling rather than
 49 scene samples at every full-resolution output pixel. This intentionally
 changes the glow's spread. HDR scene storage and scene-only gamma retain their

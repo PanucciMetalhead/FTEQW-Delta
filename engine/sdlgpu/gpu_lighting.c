@@ -24,7 +24,7 @@ struct gpu_lightview_s {
 static gpu_lightview_t *lightviews, *currentview;
 static SDL_GPUBuffer *emptybuffer;
 static unsigned lightsceneid;
-static cvar_t gpu_clustered = CVARD("gpu_clustered", "1", "Lighting: 0 reference (32 lights per mesh), 1 clustered forward, 2 full per-view list for validation. Overflowing clusters evaluate all visible lights.");
+cvar_t gpu_clustered = CVARD("gpu_clustered", "1", "Lighting: 0 reference (32 lights per mesh), 1 clustered forward, 2 full per-view list for validation. Overflowing clusters evaluate all visible lights.");
 
 void GPU_LightingInit(void)
 {

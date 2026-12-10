@@ -53,24 +53,24 @@ static qboolean collectshadowonly;
  * Indices remain in the frame stream: visibility and material order can change.
  * A page fits both 16-bit and 32-bit index builds without rebasing its vertices. */
 #define GPU_STATIC_VERTICES 65536
-#define GPU_STATIC_BUCKETS 4096
+#define GPU_KVX_BUCKETS 4096
 typedef struct gpu_static_page_s {
     SDL_GPUBuffer *buffer;
     gpu_vertex_t *vertices;
     unsigned count, uploaded;
     struct gpu_static_page_s *next;
 } gpu_static_page_t;
-typedef struct gpu_static_mesh_s {
+typedef struct {
     const mesh_t *mesh;
     gpu_static_page_t *page;
     unsigned first;
     vec3_t mins, maxs;
     float uvdensity;
     qboolean streamvalid;
-    struct gpu_static_mesh_s *next;
 } gpu_static_mesh_t;
 static gpu_static_page_t *staticpages;
-static gpu_static_mesh_t *staticmeshes[GPU_STATIC_BUCKETS];
+static gpu_static_mesh_t *staticmeshes;
+static size_t staticmeshcount, staticmeshcapacity;
 static model_t *staticworld;
 static msurface_t *staticsurfaces;
 static qboolean staticinvalid;
@@ -86,7 +86,7 @@ typedef struct gpu_kvx_mesh_s {
     vec3_t mins, maxs;
     struct gpu_kvx_mesh_s *next, *nextupload;
 } gpu_kvx_mesh_t;
-static gpu_kvx_mesh_t *kvxmeshes[GPU_STATIC_BUCKETS], *kvxuploads, *kvxretired;
+static gpu_kvx_mesh_t *kvxmeshes[GPU_KVX_BUCKETS], *kvxuploads, *kvxretired;
 static size_t kvxbytes;
 static cvar_t gpu_kvx_cache = CVARD("gpu_kvx_cache", "1", "Keep immutable KVX pose meshes on the GPU. Zero streams their geometry for comparison.");
 
@@ -107,11 +107,9 @@ static cvar_t gpu_bloom_pyramid = CVARD("gpu_bloom_pyramid", "1", "Use a downsam
 
 static void GPU_FreeStaticGeometry(void)
 {
-    unsigned i;
-    for (i = 0; i < GPU_STATIC_BUCKETS; ++i) while (staticmeshes[i]) {
-        gpu_static_mesh_t *m = staticmeshes[i];
-        staticmeshes[i] = m->next; Z_Free(m);
-    }
+    Z_Free(staticmeshes);
+    staticmeshes = NULL;
+    staticmeshcount = staticmeshcapacity = 0;
     while (staticpages) {
         gpu_static_page_t *p = staticpages;
         staticpages = p->next;
@@ -121,11 +119,6 @@ static void GPU_FreeStaticGeometry(void)
     staticpagecount = 0;
     memset(shadowcache, 0, sizeof(shadowcache));
     numshadowcasters = numshadowindices = 0;
-}
-
-static unsigned GPU_StaticHash(const void *key)
-{
-    return ((uintptr_t)key >> 4) % GPU_STATIC_BUCKETS;
 }
 
 static void GPU_VertexBounds(const gpu_vertex_t *vertices, unsigned count, vec3_t mins, vec3_t maxs)
@@ -140,7 +133,7 @@ static void GPU_VertexBounds(const gpu_vertex_t *vertices, unsigned count, vec3_
 
 static gpu_kvx_mesh_t **GPU_KVXMeshSlot(const void *owner)
 {
-    gpu_kvx_mesh_t **link = &kvxmeshes[GPU_StaticHash(owner)];
+    gpu_kvx_mesh_t **link = &kvxmeshes[((uintptr_t)owner >> 4) % GPU_KVX_BUCKETS];
     while (*link && (*link)->owner != owner) link = &(*link)->next;
     return link;
 }
@@ -209,19 +202,30 @@ static gpu_kvx_mesh_t *GPU_CacheKVXMesh(gpu_kvx_mesh_t **link, const void *owner
     return mesh;
 }
 
+/* World entries live until the whole map cache is invalidated. Keeping them
+ * in a growing table avoids pointer chasing on maps with many small faces. */
+static gpu_static_mesh_t *GPU_StaticMeshSlot(const mesh_t *mesh)
+{
+    uintptr_t address = (uintptr_t)mesh >> 4;
+    uint32_t hash = (uint32_t)(address ^ (address >> 17)) * 0x9e3779b9u;
+    size_t mask = staticmeshcapacity - 1;
+    size_t slot = (hash ^ (hash >> 16)) & mask;
+    while (staticmeshes[slot].mesh && staticmeshes[slot].mesh != mesh)
+        slot = (slot + 1) & mask;
+    return &staticmeshes[slot];
+}
+
 static gpu_static_mesh_t *GPU_StaticMesh(const mesh_t *mesh)
 {
-    gpu_static_mesh_t *m;
-    for (m = staticmeshes[GPU_StaticHash(mesh)]; m; m = m->next)
-        if (m->mesh == mesh) return m;
-    return NULL;
+    if (!staticmeshcapacity) return NULL;
+    gpu_static_mesh_t *m = GPU_StaticMeshSlot(mesh);
+    return m->mesh ? m : NULL;
 }
 
 static gpu_static_mesh_t *GPU_CacheStaticMesh(const mesh_t *mesh, const gpu_vertex_t *vertices)
 {
     gpu_static_page_t *p = staticpages;
     gpu_static_mesh_t *m;
-    unsigned hash = GPU_StaticHash(mesh);
     if (!p || p->count + mesh->numvertexes > GPU_STATIC_VERTICES) {
         SDL_GPUBufferCreateInfo bi = {0};
         /* Bound storage even for pathological maps. Further surfaces stream. */
@@ -233,11 +237,21 @@ static gpu_static_mesh_t *GPU_CacheStaticMesh(const mesh_t *mesh, const gpu_vert
         p->vertices = BZ_Malloc(bi.size);
         p->next = staticpages; staticpages = p; ++staticpagecount;
     }
-    m = Z_Malloc(sizeof(*m)); m->mesh = mesh; m->page = p; m->first = p->count;
+    if (staticmeshcount * 2 >= staticmeshcapacity) {
+        gpu_static_mesh_t *old = staticmeshes;
+        size_t oldcapacity = staticmeshcapacity;
+        staticmeshcapacity = max(4096, oldcapacity * 2);
+        staticmeshes = Z_Malloc(staticmeshcapacity * sizeof(*staticmeshes));
+        for (size_t i = 0; i < oldcapacity; ++i)
+            if (old[i].mesh) *GPU_StaticMeshSlot(old[i].mesh) = old[i];
+        Z_Free(old);
+    }
+    m = GPU_StaticMeshSlot(mesh);
+    m->mesh = mesh; m->page = p; m->first = p->count;
+    ++staticmeshcount;
     memcpy(p->vertices+p->count, vertices, mesh->numvertexes*sizeof(*vertices));
     GPU_VertexBounds(vertices,mesh->numvertexes,m->mins,m->maxs);
     p->count += mesh->numvertexes;
-    m->next = staticmeshes[hash]; staticmeshes[hash] = m;
     return m;
 }
 
@@ -939,6 +953,22 @@ static qboolean GPU_ShadowCasterVisible(const gpu_draw_t *d, const gpu_shadow_li
 {
     return !gpu_shadowcull.ival || !d->boundsvalid ||
         GPU_ShadowBoundsVisible(d->mins, d->maxs, light->origin, light->radius, vp);
+}
+
+typedef struct {
+    vec3_t mins, maxs;
+} gpu_shadow_range_t;
+
+static qboolean GPU_ShadowMeshInRange(const bsp_shadowmesh_t *mesh, const gpu_shadow_range_t *ranges)
+{
+    for (unsigned i = 0; i < numshadowlights; ++i) {
+        const gpu_shadow_range_t *range = &ranges[i];
+        if (!(mesh->mins[0] > range->maxs[0] || mesh->maxs[0] < range->mins[0] ||
+              mesh->mins[1] > range->maxs[1] || mesh->maxs[1] < range->mins[1] ||
+              mesh->mins[2] > range->maxs[2] || mesh->maxs[2] < range->mins[2]))
+            return true;
+    }
+    return false;
 }
 
 static void GPU_BindDrawGeometry(SDL_GPURenderPass *pass, const gpu_draw_t *d,
@@ -1798,6 +1828,14 @@ static void GPU_DrawMesh(shader_t *shader, mesh_t *mesh, vbo_t *vbo, texnums_t *
     gpu_kvx_mesh_t **kvxslot = kvxowner ? GPU_KVXMeshSlot(kvxowner) : NULL;
     gpu_kvx_mesh_t *kvx = kvxslot ? *kvxslot : NULL;
     gpu_static_mesh_t *cached = immutable ? GPU_StaticMesh(mesh) : NULL;
+    /* A prepared water subview already has a draw to initialize its target
+     * and register lighting. Skip later faces the fragment clip plane rejects. */
+    if (prepared && cached && clipenabled) {
+        vec3_t corner;
+        for (i = 0; i < 3; ++i)
+            corner[i] = clipplane[i] >= 0 ? cached->maxs[i] : cached->mins[i];
+        if (DotProduct(corner, clipplane) < clipplane[3] - 0.125f) return;
+    }
     SDL_GPUBuffer *vertexbuffer = kvx ? kvx->vertices : cached ? cached->page->buffer : NULL;
     if (!cached && !kvx && gpu.numstreamvertices + mesh->numvertexes > gpu.maxvertices) {
         gpu.maxvertices = max(gpu.numstreamvertices+mesh->numvertexes, max(4096, gpu.maxvertices*2));
@@ -2228,7 +2266,7 @@ void GPU_DrawMeshList(shader_t *shader, int count, mesh_t **meshes, vbo_t *vbo, 
         gpu_draw_t state;
         const gpu_draw_t *prepared = NULL;
         qboolean cacheable = gpu.batching && !collectshadowonly &&
-            !r_shadow_realtime_world.ival && !r_shadow_realtime_dlight.ival;
+            (gpu_clustered.ival || (!r_shadow_realtime_world.ival && !r_shadow_realtime_dlight.ival));
         for (i = 0; i < count; ++i) {
             size_t before = gpu.numvertices;
             GPU_DrawMesh(shader, meshes[i], vbo, tex, flags, &shader->passes[pass], prepared);
@@ -2402,18 +2440,45 @@ void GPU_DrawWorld(batch_t **world)
     /* All BSP surfaces cast shadows, including surfaces outside the camera frustum. */
     if (!r_refdef.recurse && numshadowlights && r_worldentity.model) {
         model_t *model = r_worldentity.model;
-        unsigned i;
+        gpu_shadow_range_t ranges[GPU_MAX_SHADOWS];
+        /* Opaque BSP faces outside every cubemap's far planes cannot affect
+         * shadow depth. Later world views visit the same faces again after
+         * registering their lights. Keep the caster set stable for face reuse. */
+        qboolean cull = gpu_shadowcull.ival && !gpu_shadowcache.ival;
+        if (cull) {
+            for (unsigned i = 0; i < numshadowlights; ++i) {
+                float extent = shadowlights[i].radius + 0.125f;
+                for (unsigned axis = 0; axis < 3; ++axis) {
+                    ranges[i].mins[axis] = shadowlights[i].origin[axis] - extent;
+                    ranges[i].maxs[axis] = shadowlights[i].origin[axis] + extent;
+                }
+            }
+        }
         collectshadowonly = true;
         GPU_SelectEntity(&r_worldentity);
-        unsigned sort;
         for (sort = 0; sort < SHADER_SORT_COUNT; ++sort) {
             batch_t *batch;
             for (batch = model->batches[sort]; batch; batch = batch->next) {
                 if (!batch->shader || batch->shader->flags & (SHADER_SKY|SHADER_NOSHADOWS|SHADER_NODRAW)) continue;
-                for (i = 0; i < model->nummodelsurfaces; ++i) {
-                    msurface_t *surface = &model->surfaces[model->firstmodelsurface+i];
-                    if (!surface->mesh || surface->sbatch != batch) continue;
-                    GPU_DrawMeshSingle(batch->shader, surface->mesh, batch->vbo, batch->flags);
+                const bsp_shadowmesh_t *meshes = batch->user.bmodel.shadowmeshes;
+                if (meshes) {
+                    const shader_t *shader = batch->shader->remapto ? batch->shader->remapto : batch->shader;
+                    const shaderpass_t *pass = shader->passes;
+                    const program_t *program = shader->numpasses && pass->prog ? pass->prog : shader->prog;
+                    qboolean cullbatch = cull && !shader->numdeforms && shader->numpasses &&
+                        (shader->prog || shader->numpasses == 1) &&
+                        !(pass->shaderbits & (SBITS_ATEST_BITS|SBITS_BLEND_BITS)) &&
+                        !(program && strstr(program->name, "#MASK="));
+                    for (unsigned i = 0; i < batch->maxmeshes; ++i) {
+                        if (cullbatch && meshes[i].boundsvalid && !GPU_ShadowMeshInRange(&meshes[i], ranges)) continue;
+                        GPU_DrawMeshSingle(batch->shader, meshes[i].mesh, batch->vbo, batch->flags);
+                    }
+                } else {
+                    for (unsigned i = 0; i < model->nummodelsurfaces; ++i) {
+                        msurface_t *surface = &model->surfaces[model->firstmodelsurface+i];
+                        if (surface->mesh && surface->sbatch == batch)
+                            GPU_DrawMeshSingle(batch->shader, surface->mesh, batch->vbo, batch->flags);
+                    }
                 }
             }
         }

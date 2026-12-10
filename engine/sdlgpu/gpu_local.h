@@ -125,6 +125,7 @@ extern SDL_Window *sdlwindow;
 extern qboolean mouseactive;
 extern cvar_t r_bloom;
 extern cvar_t r_normalmapping;
+extern cvar_t gpu_clustered;
 void GPU_Error(const char *operation);
 SDL_GPUTextureFormat GPU_TextureFormat(uploadfmt_t fmt);
 void GPU_InitTextureFormats(void);

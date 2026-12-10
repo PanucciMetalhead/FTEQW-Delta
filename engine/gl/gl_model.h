@@ -133,6 +133,14 @@ typedef struct mesh_s
 batches are generated for each shader/ent as required.
 once a batch is known to the backend for that frame, its shader, vbo, ent, lightmap, textures may not be changed until the frame has finished rendering. This is to potentially permit caching.
 */
+#ifdef SDL_GPUQUAKE
+typedef struct {
+	mesh_t *mesh;
+	vec3_t mins, maxs;
+	qboolean boundsvalid;
+} bsp_shadowmesh_t;
+#endif
+
 typedef struct batch_s
 {
 	mesh_t **mesh; /*list must be long enough for all surfaces that will form part of this batch times two, for mirrors/portals*/
@@ -170,6 +178,9 @@ typedef struct batch_s
 //		struct
 //		{
 			vec4_t plane;	/*used only at load (for portal surfaces, so multiple planes are not part of the same batch)*/
+#ifdef SDL_GPUQUAKE
+			bsp_shadowmesh_t *shadowmeshes;	/* BSP order, independent of view visibility. */
+#endif
 		} bmodel;	//bmodel surfaces.
 		struct
 		{

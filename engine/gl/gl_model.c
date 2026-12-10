@@ -2674,6 +2674,10 @@ static void Mod_Batches_BuildModelMeshes(model_t *mod, int maxverts, int maxindi
 	vbo_t vbo;
 	int styles = mod->lightmaps.surfstyles;
 	char *ptr;
+#ifdef SDL_GPUQUAKE
+	bsp_shadowmesh_t *shadowmeshes = qrenderer == QR_SDLGPU && !mod->submodelof ?
+		ZG_Malloc(&mod->memgroup, sizeof(*shadowmeshes) * mod->nummodelsurfaces) : NULL;
+#endif
 
 	memset(&vbo, 0, sizeof(vbo));
 	vbo.indicies.sysptr = ZG_Malloc(&mod->memgroup, sizeof(index_t) * maxindicies);
@@ -2713,6 +2717,13 @@ static void Mod_Batches_BuildModelMeshes(model_t *mod, int maxverts, int maxindi
 	{
 		for (batch = mod->batches[sortid]; batch; batch = batch->next)
 		{
+#ifdef SDL_GPUQUAKE
+			if (shadowmeshes)
+			{
+				batch->user.bmodel.shadowmeshes = shadowmeshes;
+				shadowmeshes += batch->maxmeshes;
+			}
+#endif
 			for (j = 0; j < batch->maxmeshes; j++)
 			{
 				surf = (msurface_t*)batch->mesh[j];
@@ -2747,6 +2758,22 @@ static void Mod_Batches_BuildModelMeshes(model_t *mod, int maxverts, int maxindi
 				mesh->vbofirstelement = 0;
 
 				build(mod, surf, bd);
+
+#ifdef SDL_GPUQUAKE
+				if (batch->user.bmodel.shadowmeshes)
+				{
+					bsp_shadowmesh_t *shadow = &batch->user.bmodel.shadowmeshes[j];
+					shadow->mesh = mesh;
+					shadow->boundsvalid = mesh->numvertexes > 0 && mesh->xyz_array && !mesh->xyz2_array && !mesh->bones;
+					if (shadow->boundsvalid)
+					{
+						VectorCopy(mesh->xyz_array[0], shadow->mins);
+						VectorCopy(mesh->xyz_array[0], shadow->maxs);
+						for (i = 1; i < mesh->numvertexes; i++)
+							AddPointToBounds(mesh->xyz_array[i], shadow->mins, shadow->maxs);
+					}
+				}
+#endif
 
 				if (lmmerge != 1)
 				{
