@@ -612,6 +612,20 @@ Submitted vertices fell from 417,000–422,000 to about 120,000 per frame.
 Zooming from a 90° to a 45° field of view increased the adaptive vertex count
 as the renderer selected finer mips.
 
+### Brush models buried in solid space
+
+On Quake 1 maps, the SDL GPU renderer skips an inline brush model when
+its bounding box at the rendered position touches no non-solid BSP leaves.
+This prevents a fully retracted lift from fighting with the floor for depth
+when their surfaces are flush. As soon as the bounds reach a non-solid leaf,
+the model passes this check again. Collision and game logic are unchanged.
+
+The check runs automatically, independently of entity PVS checks,
+`gpu_occlusion` and the polygon-offset map list. It skips rotated or scaled
+models, weapon models, entities with depth overrides and views without a
+world. If the box touches too many leaves to enumerate, the renderer keeps
+the model eligible for drawing.
+
 ### Experimental GPU occlusion culling
 
 Use `gpu_occlusion 1` to enable occlusion culling for eligible batches in the

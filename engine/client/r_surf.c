@@ -2288,6 +2288,36 @@ static void Surf_BuildBrushBatch(batch_t *batch)
 }
 */
 
+#ifdef SDL_GPUQUAKE
+static qboolean Surf_BrushBuriedInWorld(const entity_t *ent)
+{
+	model_t *world = r_worldentity.model;
+	pvscache_t leaves;
+	vec3_t mins, maxs;
+	int i;
+
+	// Test the rendered pose independently of the polygon offset map list.
+	// A retracted lift can be entirely inside solid space with its top flush
+	// with the floor, even when entity PVS checks are disabled.
+	if (!world || ent->model->submodelof != world || world->fromgame != fg_quake ||
+		!world->funcs.FindTouchedLeafs ||
+		(r_refdef.flags & RDF_NOWORLDMODEL) || (ent->flags & (RF_NODEPTHTEST|RF_DEPTHHACK|RF_WEAPONMODEL)))
+		return false;
+#ifdef PEXT_SCALE
+	if (ent->scale != 0 && ent->scale != 1)
+		return false;
+#endif
+	for (i = 0; i < 3; ++i)
+		if (!VectorEquals(ent->axis[i], r_worldentity.axis[i]))
+			return false;
+
+	VectorAdd(ent->model->mins, ent->origin, mins);
+	VectorAdd(ent->model->maxs, ent->origin, maxs);
+	world->funcs.FindTouchedLeafs(world, &leaves, mins, maxs);
+	return leaves.num_leafs == 0;
+}
+#endif
+
 void Surf_GenBrushBatches(batch_t **batches, entity_t *ent)
 {
 	int i;
@@ -2301,6 +2331,11 @@ void Surf_GenBrushBatches(batch_t **batches, entity_t *ent)
 
 	if (R_CullEntityBox (ent, model->mins, model->maxs))
 		return;
+
+#ifdef SDL_GPUQUAKE
+	if (qrenderer == QR_SDLGPU && Surf_BrushBuriedInWorld(ent))
+		return;
+#endif
 
 #ifdef RTLIGHTS
 	if (BE_LightCullModel(ent->origin, model))
