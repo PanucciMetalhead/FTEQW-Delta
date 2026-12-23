@@ -1,7 +1,7 @@
 #include <metal_stdlib>
 using namespace metal;
 struct Input { float4 position [[position]]; float2 uv; float2 lmuv; float4 color; float3 worldpos; float3 normal; float3 tangent; float3 bitangent; };
-struct Fragment { float4 eye,fog,effects,material,ambient,diffuse,lightdir,upper,lower,settings; float4 clipplane; float4x4 screenmatrix; float4 lightpos[32],lightcolor[32],lightshadow[32],lightparams[32]; float4x4 lightmatrix; float4 lightdepth,lightgrid; };
+struct Fragment { float4 eye,fog,effects,material,ambient,diffuse,lightdir,upper,lower,settings; float4 clipplane; float4x4 screenmatrix; float4 lightpos[32],lightcolor[32],lightshadow[32],lightparams[32]; float4x4 lightmatrix; float4 lightdepth,lightgrid,sector; };
 struct Light { float4 position,color,shadow,params; };
 fragment float4 main0(Input v [[stage_in]],constant Fragment &u [[buffer(0)]],
     texture2d<float> base [[texture(0)]],sampler bs [[sampler(0)]],
@@ -17,7 +17,7 @@ fragment float4 main0(Input v [[stage_in]],constant Fragment &u [[buffer(0)]],
     texture2d<float> refraction [[texture(10)]],sampler rfs [[sampler(10)]],
     texturecube<float> skybox [[texture(11)]],sampler sks [[sampler(11)]],
     const device Light *lightdata [[buffer(1)]], const device uint2 *cells [[buffer(2)]],
-    const device uint *lightindices [[buffer(3)]]) {
+    const device uint *lightindices [[buffer(3)]], const device float4 *sectors [[buffer(4)]]) {
     if(u.settings.y>0 && dot(v.worldpos,u.clipplane.xyz)<u.clipplane.w) discard_fragment();
     float3 n=normalize(v.normal),t=normalize(v.tangent),b=normalize(v.bitangent);
     float3 viewdir=normalize(u.eye.xyz-v.worldpos); float2 tc=v.uv;
@@ -44,7 +44,33 @@ fragment float4 main0(Input v [[stage_in]],constant Fragment &u [[buffer(0)]],
     if((u.material.z==1 && albedo.a<=0) || (u.material.z==2 && albedo.a>=0.5f) || (u.material.z==3 && albedo.a<0.5f)) discard_fragment();
     if((u.material.z==4 && albedo.a<u.upper.w) || (u.material.z==5 && albedo.a>=u.upper.w)) discard_fragment();
     if(u.material.z==4 || u.material.z==5) albedo.a=1;
-    float3 result=albedo.rgb;
+    float3 sectorLight=float3(1);
+    if(u.sector.x>0) {
+        // Each solid BSP leaf is an intersection of outward-facing planes.
+        // Include coplanar room surfaces despite interpolation roundoff.
+        for(uint i=0u; i<uint(u.sector.y); ) {
+            float4 lo=sectors[i];
+            uint endIndex=uint(lo.w);
+            if(all(v.worldpos>=lo.xyz-float3(0.03125f)) &&
+               all(v.worldpos<=sectors[i+1].xyz+float3(0.03125f))) {
+                uint j=i+3;
+                for(; j<endIndex; ++j) {
+                    float4 plane=sectors[j];
+                    if(dot(plane.xyz,v.worldpos)>plane.w+0.03125) break;
+                }
+                if(j==endIndex) {
+                    sectorLight=sectors[i+2].rgb;
+                    break;
+                }
+            }
+            i=endIndex;
+        }
+        if(u.sector.x==3) {
+            float distanceFade=1.0/(1.0+length(u.eye.xyz-v.worldpos)/768.0);
+            sectorLight*=distanceFade*(1.0-0.18f*min(1.0f,abs(v.normal.x)));
+        }
+    }
+    float3 result=albedo.rgb*sectorLight;
     if(u.material.x==5) {
         float4 projected=u.screenmatrix*float4(v.worldpos,1);
         float2 screen=projected.xy/projected.w*0.5f+0.5f;
@@ -66,11 +92,13 @@ fragment float4 main0(Input v [[stage_in]],constant Fragment &u [[buffer(0)]],
         albedo.rgb+=(uppermap.sample(us,tc).rgb*u.upper.rgb+lowermap.sample(los,tc).rgb*u.lower.rgb)*v.color.rgb;
         if(u.effects.x>0) { float3 mapped=normalmap.sample(ns,tc).xyz*2-1; n=normalize(t*mapped.x+b*mapped.y+n*mapped.z); }
         float3 lighting=float3(1);
-        if(u.material.x==1) lighting=lightmap.sample(ls,v.lmuv).rgb*u.material.y;
+        bool replaceStatic=u.sector.x==1 || u.sector.x==3;
+        if(replaceStatic) lighting=sectorLight;
+        else if(u.material.x==1) lighting=lightmap.sample(ls,v.lmuv).rgb*u.material.y;
         else lighting=u.ambient.rgb+u.diffuse.rgb*max(0.0f,dot(n,normalize(u.lightdir.xyz+float3(0.00001f))));
         float4 spec=specular.sample(ss,tc);
         float3 staticshine=float3(0);
-        if(u.material.x==1 && u.settings.x>0) {
+        if(!replaceStatic && u.material.x==1 && u.settings.x>0) {
             float3 direction=normalize(deluxe.sample(ds,v.lmuv).rgb*2-1);
             if(u.settings.x==1) direction=normalize(t*direction.x+b*direction.y+normalize(v.normal)*direction.z);
             float baseline=max(0.25f,dot(normalize(v.normal),direction));
@@ -80,6 +108,7 @@ fragment float4 main0(Input v [[stage_in]],constant Fragment &u [[buffer(0)]],
             lighting*=lambert/baseline;
         }
         result=albedo.rgb*lighting+staticshine;
+        if(u.sector.x==2) result*=sectorLight;
         uint lightcount=uint(u.material.w), offset=0;
         bool indexed=false;
         if(u.lightgrid.x==1) {

@@ -22,7 +22,7 @@ struct gpu_lightview_s {
     struct gpu_lightview_s *next;
 };
 static gpu_lightview_t *lightviews, *currentview;
-static SDL_GPUBuffer *emptybuffer;
+static SDL_GPUBuffer *emptybuffer, *sectorbuffer;
 static unsigned lightsceneid;
 cvar_t gpu_clustered = CVARD("gpu_clustered", "1", "Lighting: 0 reference (32 lights per mesh), 1 clustered forward, 2 full per-view list for validation. Overflowing clusters evaluate all visible lights.");
 
@@ -39,6 +39,7 @@ void GPU_LightingInit(void)
 
 void GPU_LightingShutdown(void)
 {
+    GPU_SectorShutdown();
     while (lightviews) {
         unsigned i;
         gpu_lightview_t *v = lightviews;
@@ -188,6 +189,7 @@ qboolean GPU_ClusterLights(gpu_draw_t *d)
 
 void GPU_LightingUpload(void)
 {
+    sectorbuffer = GPU_SectorUpload();
     gpu_lightview_t *v;
     for (v = lightviews; v; v = v->next) if (v->used && v->numlights) {
         unsigned sizes[3] = {v->numlights*sizeof(*v->lights),sizeof(v->cells),max(1,v->numindices)*sizeof(*v->indices)};
@@ -226,13 +228,14 @@ void GPU_LightingUpload(void)
 
 void GPU_LightingBind(SDL_GPURenderPass *pass, const gpu_draw_t *d)
 {
-    SDL_GPUBuffer *buffers[3] = {emptybuffer,emptybuffer,emptybuffer};
-    if (d->lighting) memcpy(buffers,d->lighting->buffers,sizeof(buffers));
-    SDL_BindGPUFragmentStorageBuffers(pass,0,buffers,3);
+    SDL_GPUBuffer *buffers[4] = {emptybuffer,emptybuffer,emptybuffer,sectorbuffer ? sectorbuffer : emptybuffer};
+    if (d->lighting) memcpy(buffers,d->lighting->buffers,sizeof(d->lighting->buffers));
+    SDL_BindGPUFragmentStorageBuffers(pass,0,buffers,4);
 }
 
 void GPU_LightingInfo(void)
 {
+    GPU_SectorInfo();
     gpu_lightview_t *v;
     unsigned views = 0, lights = 0, links = 0, overflows = 0;
     for (v = lightviews; v; v = v->next) if (v->used && v->numlights) {

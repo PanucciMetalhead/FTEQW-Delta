@@ -334,6 +334,7 @@ set(FTE_ARCH_FILES
     engine/sdlgpu/gpu_image.c
     engine/sdlgpu/gpu_stream.c
     engine/sdlgpu/gpu_backend.c
+    engine/sdlgpu/gpu_sector.c
     engine/sdlgpu/gpu_lighting.c
 )
 set(FTESV_DEFINES ${FTESV_DEFINES} MULTITHREAD)

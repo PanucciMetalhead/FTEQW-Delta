@@ -16,12 +16,13 @@ layout(set=3,binding=0,std140) uniform Fragment {
     vec4 clipplane;
     mat4 screenmatrix;
     vec4 lightpos[32],lightcolor[32],lightshadow[32],lightparams[32];
-    mat4 lightmatrix; vec4 lightdepth,lightgrid;
+    mat4 lightmatrix; vec4 lightdepth,lightgrid,sector;
 } u;
 struct Light { vec4 position,color,shadow,params; };
 layout(set=2,binding=12,std430) readonly buffer Lights { Light lightdata[]; };
 layout(set=2,binding=13,std430) readonly buffer Cells { uvec2 cells[]; };
 layout(set=2,binding=14,std430) readonly buffer Indices { uint lightindices[]; };
+layout(set=2,binding=15,std430) readonly buffer Sectors { vec4 sectors[]; };
 layout(location=0) in vec2 v_uv;
 layout(location=1) in vec2 v_lmuv;
 layout(location=2) in vec4 v_color;
@@ -60,7 +61,33 @@ void main() {
     if((u.material.z==1 && albedo.a<=0) || (u.material.z==2 && albedo.a>=0.5) || (u.material.z==3 && albedo.a<0.5)) discard;
     if((u.material.z==4 && albedo.a<u.upper.a) || (u.material.z==5 && albedo.a>=u.upper.a)) discard;
     if(u.material.z==4 || u.material.z==5) albedo.a=1;
-    vec3 result=albedo.rgb;
+    vec3 sectorLight=vec3(1);
+    if(u.sector.x>0) {
+        // Each solid BSP leaf is an intersection of outward-facing planes.
+        // Include coplanar room surfaces despite interpolation roundoff.
+        for(uint i=0u; i<uint(u.sector.y); ) {
+            vec4 lo=sectors[i];
+            uint endIndex=uint(lo.w);
+            if(all(greaterThanEqual(v_position,lo.xyz-vec3(0.03125))) &&
+               all(lessThanEqual(v_position,sectors[i+1].xyz+vec3(0.03125)))) {
+                uint j=i+3;
+                for(; j<endIndex; ++j) {
+                    vec4 plane=sectors[j];
+                    if(dot(plane.xyz,v_position)>plane.w+0.03125) break;
+                }
+                if(j==endIndex) {
+                    sectorLight=sectors[i+2].rgb;
+                    break;
+                }
+            }
+            i=endIndex;
+        }
+        if(u.sector.x==3) {
+            float distanceFade=1.0/(1.0+length(u.eye.xyz-v_position)/768.0);
+            sectorLight*=distanceFade*(1.0-0.18*min(1.0,abs(v_normal.x)));
+        }
+    }
+    vec3 result=albedo.rgb*sectorLight;
     if(u.material.x==5) {
         vec4 projected=u.screenmatrix*vec4(v_position,1);
         vec2 screen=projected.xy/projected.w*0.5+0.5;
@@ -85,11 +112,13 @@ void main() {
             n=normalize(t*mapped.x+b*mapped.y+n*mapped.z);
         }
         vec3 lighting=vec3(1);
-        if(u.material.x==1) lighting=texture(lightmap,v_lmuv).rgb*u.material.y;
+        bool replaceStatic=u.sector.x==1 || u.sector.x==3;
+        if(replaceStatic) lighting=sectorLight;
+        else if(u.material.x==1) lighting=texture(lightmap,v_lmuv).rgb*u.material.y;
         else lighting=u.ambient.rgb+u.diffuse.rgb*max(0,dot(n,normalize(u.lightdir.xyz+vec3(0.00001))));
         vec4 spec=texture(specular,tc);
         vec3 staticshine=vec3(0);
-        if(u.material.x==1 && u.settings.x>0) {
+        if(!replaceStatic && u.material.x==1 && u.settings.x>0) {
             vec3 direction=normalize(texture(deluxe,v_lmuv).rgb*2-1);
             if(u.settings.x==1) direction=normalize(t*direction.x+b*direction.y+normalize(v_normal)*direction.z);
             float baseline=max(0.25,dot(normalize(v_normal),direction));
@@ -99,6 +128,7 @@ void main() {
             lighting*=lambert/baseline;
         }
         result=albedo.rgb*lighting+staticshine;
+        if(u.sector.x==2) result*=sectorLight;
         uint lightcount=uint(u.material.w), offset=0;
         bool indexed=false;
         if(u.lightgrid.x==1) {

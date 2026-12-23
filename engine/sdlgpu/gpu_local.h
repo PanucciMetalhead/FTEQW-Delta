@@ -62,7 +62,7 @@ typedef struct {
     float upper[4], lower[4], settings[4]; /* upper.w holds the program's alpha cutoff. */
     float clipplane[4], screenmatrix[16];
     float lightpos[GPU_MAX_LIGHTS][4], lightcolor[GPU_MAX_LIGHTS][4], lightshadow[GPU_MAX_LIGHTS][4], lightparams[GPU_MAX_LIGHTS][4];
-    float lightmatrix[16], lightdepth[4], lightgrid[4];
+    float lightmatrix[16], lightdepth[4], lightgrid[4], sector[4];
 } gpu_fragment_uniforms_t;
 
 typedef struct gpu_lightview_s gpu_lightview_t;
@@ -153,6 +153,10 @@ void GPU_EndFrame(void);
 void GPU_WaterInfo(void);
 void GPU_BenchmarkFrame(double encodebegin, double submitted);
 void GPU_LightingInit(void);
+void GPU_SectorShutdown(void);
+void GPU_SectorDraw(float *);
+SDL_GPUBuffer *GPU_SectorUpload(void);
+void GPU_SectorInfo(void);
 void GPU_LightingShutdown(void);
 void GPU_LightingBeginFrame(void);
 void GPU_LightingNewScene(void);

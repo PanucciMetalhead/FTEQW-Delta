@@ -1811,6 +1811,8 @@ static void PDECL PR_DoSpawnInitialEntity(pubprogfuncs_t *progfuncs, struct edic
 			PR_ExecuteProgram(progfuncs, ctx->CheckSpawn);
 			//the mod is responsible for freeing unrecognised ents.
 		}
+		else if (!strcmp(eclassname, "light_sector"))
+			ED_Free(progfuncs, ed); // Renderer reads the BSP entity. Mods can supply their own spawn function.
 		else if (!strcmp(eclassname, "misc_model"))
 			PR_FallbackSpawn_Misc_Model(progfuncs, ed, false);
 		//func_detail+func_group are for compat with ericw-tools, etc.

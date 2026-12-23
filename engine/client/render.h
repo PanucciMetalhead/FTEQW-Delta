@@ -484,6 +484,8 @@ void Image_Purge(void);	//purge any textures which are not needed any more (rele
 #ifdef SDL_GPUQUAKE
 void GPU_StreamPrepare(texid_t tex, const struct pendingtextureinfo *mips);
 void GPU_StreamRegister(void);
+void GPU_SectorRegister(void);
+void GPU_SectorMap(struct model_s *world);
 size_t GPU_ImageBytes(texid_t tex);
 #endif
 void Image_Init(void);

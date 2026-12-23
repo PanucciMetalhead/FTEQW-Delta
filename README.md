@@ -39,6 +39,11 @@ for user-selected SoundFonts.
 Warning audits and expanded sanitizer checks are documented in
 [SafetyChecks.md](documentation/SafetyChecks.md).
 
+Quake 1 maps can use [sector lighting](documentation/SectorLighting.md)
+to light rooms without baking lightmaps. Set `r_sectorlighting 1` to enable
+`light_sector` brush volumes or `2` to combine them with baked lighting.
+The guide includes a playable demo and QuakeC lightstyle examples.
+
 Owned Quake rerelease content, including Dawn of the Machine (`mg3`), MD5
 models, portable-install detection and repeatable campaign/model checks are covered in
 [QuakeRemaster.md](documentation/QuakeRemaster.md).

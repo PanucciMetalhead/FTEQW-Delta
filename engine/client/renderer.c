@@ -635,6 +635,7 @@ void Renderer_Init(void)
 {
 #ifdef SDL_GPUQUAKE
 	GPU_StreamRegister();
+	GPU_SectorRegister();
 #endif
 	currentrendererstate.renderer = NULL;
 	qrenderer = QR_NONE;

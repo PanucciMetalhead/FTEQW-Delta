@@ -590,7 +590,7 @@ void GPU_BackendInit(void)
     if (Cvar_FindVar(gpu_shadowcache.name) != &gpu_shadowcache) Cvar_Register(&gpu_shadowcache, "SDL GPU");
     if (Cvar_FindVar(gpu_bloom_pyramid.name) != &gpu_bloom_pyramid) Cvar_Register(&gpu_bloom_pyramid, "SDL GPU");
     gpu.vertexshader = GPU_Shader(gpu_scene_vert_spv, sizeof(gpu_scene_vert_spv), gpu_scene_vert_msl, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 0);
-    gpu.fragmentshader = GPU_Shader(gpu_scene_frag_spv, sizeof(gpu_scene_frag_spv), gpu_scene_frag_msl, SDL_GPU_SHADERSTAGE_FRAGMENT, GPU_SAMPLERS, 1, 3);
+    gpu.fragmentshader = GPU_Shader(gpu_scene_frag_spv, sizeof(gpu_scene_frag_spv), gpu_scene_frag_msl, SDL_GPU_SHADERSTAGE_FRAGMENT, GPU_SAMPLERS, 1, 4);
     gpu.postvertex = GPU_Shader(gpu_post_vert_spv, sizeof(gpu_post_vert_spv), gpu_post_vert_msl, SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 0);
     gpu.postfragment = GPU_Shader(gpu_post_frag_spv, sizeof(gpu_post_frag_spv), gpu_post_frag_msl, SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1, 0);
     gpu.bloomshader = GPU_Shader(gpu_bloom_frag_spv, sizeof(gpu_bloom_frag_spv), gpu_bloom_frag_msl, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1, 0);
@@ -2020,6 +2020,11 @@ static void GPU_DrawMesh(shader_t *shader, mesh_t *mesh, vbo_t *vbo, texnums_t *
             /* Water programs' first pass names a generated view, not the albedo. */
             d->samplers[0] = GPU_TextureBinding(textures->base, missing_texture);
         }
+        if (!gpu.drawing2d && !collectshadowonly &&
+            (d->frag.material[0] == 1 || d->frag.material[0] == 2 ||
+             (program && (!strncmp(program->name, "defaultsprite", 13) || !strncmp(program->name, "defaultadditivesprite", 21))) ||
+             (entity->model && (entity->model->engineflags & MDLF_KVX))))
+            GPU_SectorDraw(d->frag.sector);
         if (!collectshadowonly) GPU_Lights(d, flags | (shader->flags & SHADER_NODLIGHT ? BEF_NODLIGHT : 0), mesh, coords);
     }
     for (i = 0; !cached && !kvx && i < mesh->numvertexes; ++i) {

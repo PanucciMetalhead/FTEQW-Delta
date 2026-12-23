@@ -92,6 +92,7 @@ The lighting menu retains upstream's Apply/video restart behavior.
 | View projection | `r_projection 0/6` | Choose Regular or Panini under **Options → View Options → View Projection**. Panini reduces edge stretching at wide FOVs and keeps vertical lines straight. Applies immediately and saves in configs. |
 | Field of view | `fov`, `cg_fov` | **Options → View Options → Field of View** offers 70–170. Both console names change the same saved setting, including in OpenArena. Wider console values work; regular perspective renders up to 179 degrees. OpenArena zoom and server FOV limits are preserved. |
 | FOV convention | `scr_fov_mode 4` | The default menu label is **Classic 4:3 / Widescreen**; classic vertical coverage expands sideways on wider screens. |
+| [Sector lighting](SectorLighting.md) | `r_sectorlighting 0/1/2/3` | Off, replace static lighting, modulate static lighting, or add classic distance and wall shading to sectors. |
 | Map lighting | `r_fullbright 0/1` | Zero uses BSP lightmaps; one forces full brightness. |
 | Normal maps | `r_normalmapping 0/1` | Normal textures are loaded independently of this switch so enabling it works immediately. |
 | Specular highlights | `gl_specular 0/1`, `gl_specular_power` | Uses material gloss/specular maps and realtime lights; directional lightmaps also support static highlights. |

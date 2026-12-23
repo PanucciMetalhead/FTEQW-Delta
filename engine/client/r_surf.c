@@ -3922,6 +3922,10 @@ void Surf_NewMap (model_t *worldmodel)
 	int		i;
 
 	cl.worldmodel = worldmodel;
+#ifdef SDL_GPUQUAKE
+	if (qrenderer == QR_SDLGPU)
+		GPU_SectorMap(worldmodel);
+#endif
 
 	//evil haxx
 	r_dynamic.ival = r_dynamic.value;
